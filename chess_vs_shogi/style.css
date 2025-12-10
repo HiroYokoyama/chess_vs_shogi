@@ -96,7 +96,7 @@ body {
 .piece.shogi {
     /* Shogi pieces are usually black text on wood, direction indicates owner */
     color: black;
-    clip-path: polygon(10% 100%, 0% 15%, 50% 0%, 100% 15%, 90% 100%);
+    clip-path: polygon(50% 0%, 90% 25%, 100% 100%, 0% 100%, 10% 25%);
     /* Wedge shape */
     background-color: #f0d9b5;
     width: 80%;
@@ -141,6 +141,10 @@ body {
     justify-content: center;
     min-height: 40px;
     flex-wrap: wrap;
+}
+
+.hand-container.top .piece.shogi {
+    transform: rotate(180deg);
 }
 
 .hand-piece {

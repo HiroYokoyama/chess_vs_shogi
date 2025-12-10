@@ -120,7 +120,8 @@ class Game {
             // Try to drop
             if (this.isLegalMove(null, null, x, y)) {
                 this.executeDrop(this.selectedHandPiece, x, y);
-                return;
+                // drop executed, proceed to render
+
             } else {
                 if (isCurrentPlayerPiece) {
                     this.selectedHandPiece = null;
