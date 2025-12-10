@@ -147,3 +147,7 @@ body {
     cursor: pointer;
     transform: scale(0.8);
 }
+
+.piece.shogi.promoted {
+    color: red;
+}

@@ -133,7 +133,69 @@ class Game {
         } else if (this.selectedCell) {
             // Try to move
             if (this.isLegalMove(this.selectedCell.x, this.selectedCell.y, x, y)) {
-                this.board.movePiece(this.selectedCell.x, this.selectedCell.y, x, y, (captured) => this.handleCapture(captured));
+                // Check Promotion BEFORE moving (or during?)
+                // Actually, movePiece updates the board. We need to check if promotion data is needed.
+
+                const sX = this.selectedCell.x;
+                const sY = this.selectedCell.y;
+                const piece = this.board.grid[sY][sX];
+
+                let promote = false;
+
+                // CHESS PROMOTION
+                if (piece.type === TYPE_CHESS && piece.name === 'P') {
+                    // Moving to Top Rank (y=0 for Chess (Bottom))
+                    // Wait, Chess is Bottom (y=7,8 is start). Moving UP to y=0? move dir is -1.
+                    // Yes. piece.isOwnerChess is true.
+                    if (y === 0) {
+                        // Promote!
+                        const choice = prompt("Promotion? (Q, R, B, N)", "Q");
+                        const valid = ['Q', 'R', 'B', 'N'];
+                        // If cancel or invalid, default to Q? or force retry? 
+                        // Let's default to Q.
+                        let pName = (choice || 'Q').toUpperCase();
+                        if (!valid.includes(pName)) pName = 'Q';
+                        piece.name = pName;
+                        // For Chess, name change implies promotion status (Queen moves differently)
+                        // No separate 'promoted' flag needed for movement, but maybe for consistency?
+                        // Chess promotion changes identity.
+                    }
+                }
+
+                // SHOGI PROMOTION
+                if (piece.type === TYPE_SHOGI) {
+                    // Shogi is Top (y=0..2). Promotion Zone is y >= 6 (last 3 ranks: 6, 7, 8).
+                    // Or if Shogi was Bottom (impossible here), it would be y <= 2.
+                    // Shogi moves DOWN (y increase).
+
+                    const isZone = (r) => r >= 6;
+                    const canPromote = ['P', 'L', 'N', 'S', 'R', 'B'].includes(piece.name) && !piece.promoted;
+
+                    if (canPromote && (isZone(sY) || isZone(y))) {
+                        // Enters, leaves, or moves within zone.
+
+                        // Check Forced Promotion
+                        let forced = false;
+                        if (piece.name === 'P' || piece.name === 'L') {
+                            if (y === 8) forced = true; // No future moves possible
+                        }
+                        if (piece.name === 'N') {
+                            if (y >= 7) forced = true; // No future moves
+                        }
+
+                        if (forced) {
+                            promote = true;
+                        } else {
+                            if (confirm("成りますか？ (Promote?)")) {
+                                promote = true;
+                            }
+                        }
+                    }
+                }
+
+                if (promote) piece.promoted = true;
+
+                this.board.movePiece(sX, sY, x, y, (captured) => this.handleCapture(captured));
                 this.endTurn();
                 this.selectedCell = null;
                 this.legalMoves = [];
@@ -233,8 +295,6 @@ class Game {
             }
         } else {
             // SHOGI
-            // TODO: Handle Promoted pieces (Tokin, Promoted Rook/Bishop/Silver/Knight/Lance)
-            // For MVP Step 1, base pieces only.
 
             // Gold logic (shared by many promoted pieces)
             const moveGold = () => {
@@ -243,37 +303,46 @@ class Game {
                 [[0, fwd], [0, -fwd], [1, 0], [-1, 0], [1, fwd], [-1, fwd]].forEach(([dx, dy]) => addStep(dx, dy));
             };
 
-            switch (piece.name) {
-                case 'P': // Fu (Pawn)
-                    addStep(0, fwd);
-                    break;
-                case 'L': // Kyosha (Lance) - Slide forward only
-                    addSlide(0, fwd);
-                    break;
-                case 'N': // Keima (Knight) - Jump forward 2, side 1
-                    addStep(1, fwd * 2);
-                    addStep(-1, fwd * 2);
-                    break;
-                case 'S': // Gin (Silver) - 1 Fwd, 1 Diag Back (Wait: Silver is Fwd + 4 Diagonals? No)
-                    // Silver: Fwd, FwdLeft, FwdRight, BackLeft, BackRight. (5 dirs)
-                    // Fwd (0, fwd) + Diagonals (1, fwd), (-1, fwd), (1, -fwd), (-1, -fwd)
-                    // Wait, Silver is: Fwd, + 4 Diagonals? YES. 
-                    // No, that's wrong. Silver cannot move side or back orthogonal.
-                    // Silver moves: Fwd, Front-Left, Front-Right, Back-Left, Back-Right.
-                    [[0, fwd], [1, fwd], [-1, fwd], [1, -fwd], [-1, -fwd]].forEach(([dx, dy]) => addStep(dx, dy));
-                    break;
-                case 'G': // Kin (Gold)
-                    moveGold();
-                    break;
-                case 'K': // Osho (King)
-                    [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([dx, dy]) => addStep(dx, dy));
-                    break;
-                case 'B': // Kaku (Bishop)
-                    [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([dx, dy]) => addSlide(dx, dy));
-                    break;
-                case 'R': // Hisha (Rook)
-                    [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(([dx, dy]) => addSlide(dx, dy));
-                    break;
+            if (['P', 'L', 'N', 'S'].includes(piece.name) && piece.promoted) {
+                // Tokin, Narikyo, Narikei, Narigin -> Move like Gold
+                moveGold();
+            } else {
+                switch (piece.name) {
+                    case 'P': // Fu (Pawn)
+                        addStep(0, fwd);
+                        break;
+                    case 'L': // Kyosha (Lance) - Slide forward only
+                        addSlide(0, fwd);
+                        break;
+                    case 'N': // Keima (Knight) - Jump forward 2, side 1
+                        addStep(1, fwd * 2);
+                        addStep(-1, fwd * 2);
+                        break;
+                    case 'S': // Gin (Silver)
+                        // Fwd, FwdLeft, FwdRight, BackLeft, BackRight.
+                        [[0, fwd], [1, fwd], [-1, fwd], [1, -fwd], [-1, -fwd]].forEach(([dx, dy]) => addStep(dx, dy));
+                        break;
+                    case 'G': // Kin (Gold)
+                        moveGold();
+                        break;
+                    case 'K': // Osho (King)
+                        [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([dx, dy]) => addStep(dx, dy));
+                        break;
+                    case 'B': // Kaku (Bishop)
+                        [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([dx, dy]) => addSlide(dx, dy));
+                        if (piece.promoted) {
+                            // Horse: Bishop + Orthogonal Step 1
+                            [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(([dx, dy]) => addStep(dx, dy));
+                        }
+                        break;
+                    case 'R': // Hisha (Rook)
+                        [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(([dx, dy]) => addSlide(dx, dy));
+                        if (piece.promoted) {
+                            // Dragon: Rook + Diagonal Step 1
+                            [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([dx, dy]) => addStep(dx, dy));
+                        }
+                        break;
+                }
             }
         }
 
@@ -299,14 +368,15 @@ class Game {
         }
 
         if (!this.isChessTurn) { // Shogi's turn
+            // Captured piece always reverts to unpromoted in hand
+            let name = capturedPiece.name;
             if (capturedPiece.type === TYPE_CHESS) {
-                const converted = this.convertChessToShogi(capturedPiece.name);
-                if (converted) {
-                    this.shogiHand[converted]++;
-                }
-            } else {
-                this.shogiHand[capturedPiece.name]++;
+                const converted = this.convertChessToShogi(name);
+                if (converted) name = converted;
+                else return; // Should not happen if map covers all
             }
+            // Shogi capture: Piece enters hand unpromoted
+            this.shogiHand[name]++;
         }
     }
 
@@ -419,17 +489,12 @@ class Game {
                     const pieceEl = document.createElement('div');
                     pieceEl.className = `piece ${piece.type} ${piece.isOwnerChess ? 'chess' : 'shogi-style'}`;
                     if (!piece.isOwnerChess) pieceEl.classList.add('enemy'); // Shogi is top, facing down
-                    // Exception: Chess pieces are Bottom. Shogi pieces are Top.
-                    // If isOwnerChess (True) -> Bottom -> Normal orientation.
-                    // If !isOwnerChess (False) -> Top -> Rotated 180 (for Shogi traditional view).
-                    // Actually, if it's a digital game, players might want to see pieces upright?
-                    // Tradtionally Shogi pieces point at opponent. 
-                    // Let's stick to: Top player (Shogi) pieces point DOWN (rotated).
 
                     if (piece.type === TYPE_SHOGI) {
-                        pieceEl.textContent = this.getShogiSymbol(piece.name);
+                        pieceEl.textContent = this.getShogiSymbol(piece.name, piece.promoted);
                         pieceEl.classList.add('shogi'); // Apply wedge shape
                         if (piece.isOwnerChess === false) pieceEl.classList.add('enemy');
+                        if (piece.promoted) pieceEl.classList.add('promoted');
                     } else {
                         pieceEl.textContent = this.getChessSymbol(piece.name);
                         pieceEl.classList.add('chess');
@@ -462,11 +527,17 @@ class Game {
         return symbols[name] || name;
     }
 
-    getShogiSymbol(name) {
+    getShogiSymbol(name, promoted) {
         // Kanji for Shogi
-        const map = {
+        let map = {
             'K': '王', 'R': '飛', 'B': '角', 'G': '金', 'S': '銀', 'N': '桂', 'L': '香', 'P': '歩'
         };
+        if (promoted) {
+            map = {
+                'P': 'と', 'L': '杏', 'N': '圭', 'S': '全', 'R': '龍', 'B': '馬',
+            };
+            return map[name] || name; // Default to unpromoted name if something weird happens, though Gold/King don't promote
+        }
         return map[name] || name;
     }
 }
